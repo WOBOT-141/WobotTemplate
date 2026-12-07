@@ -5,12 +5,15 @@
 package frc.robot;
 
 import edu.wpi.first.math.util.Units;
+import edu.wpi.first.wpilibj.RobotBase;
 
 /**
  * The Constants class provides a convenient place for teams to hold robot-wide
  * numerical or boolean constants.
  */
 public final class Constants {
+    public static final Mode currentMode = RobotBase.isReal() ? Mode.REAL : Mode.SIM;
+    public static final boolean tuningMode = false;
 
   public static final class CANIdConstants {
     public static final int frontLeftSteerMotorID = 1;
@@ -40,6 +43,17 @@ public final class Constants {
     public static final int climberMotorID = 99; //TODO add can ids
     public static final int climbFollowerMotorID = 99;
   }
+  
+  public static enum Mode {
+        /**
+         * Running on a real robot.
+         */
+        REAL,
+        /**
+         * Running a physics simulator.
+         */
+        SIM
+    }
 
 
   public static class VisionServerConstants {

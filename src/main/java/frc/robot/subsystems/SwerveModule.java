@@ -25,6 +25,7 @@ import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.spark.config.SparkMaxConfig;
 
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.kinematics.SwerveModuleState;
 import edu.wpi.first.math.util.Units;
 import edu.wpi.first.units.VoltageUnit;
@@ -364,6 +365,10 @@ public class SwerveModule extends SubsystemBase {
     double absoluteAngle = getAbsoluteEncoderAngle_deg();
     _steerMotor.getEncoder().setPosition(absoluteAngle);
   }
+  
+  public Translation2d getTranslation() {
+        return new Translation2d(Units.inchesToMeters(_xPos), Units.inchesToMeters(_yPos)); //Measurement NEEDS TO BE in METERS for translation2d
+    }
 
   // ---- SYSID HELPERS ----
 

@@ -88,7 +88,7 @@ public class RobotContainer {
             m_selectedBot.rotationsPerInch_rot())
     };
 
-    m_drive = new Drivetrain(m_wheels, m_gyro);
+    m_drive = new Drivetrain(m_wheels, m_gyro, m_visionServer);
 
     m_stickCommand = new StickCommand(
         m_drive,

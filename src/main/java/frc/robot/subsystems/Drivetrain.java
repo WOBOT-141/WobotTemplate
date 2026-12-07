@@ -1,27 +1,99 @@
 package frc.robot.subsystems;
 
+import java.util.ArrayList;
+
+import org.littletonrobotics.junction.AutoLogOutput;
+import org.littletonrobotics.junction.Logger;
+
+import edu.wpi.first.math.VecBuilder;
+import edu.wpi.first.math.estimator.SwerveDrivePoseEstimator;
+import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
+import edu.wpi.first.math.geometry.Translation2d;
+import edu.wpi.first.math.kinematics.ChassisSpeeds;
+import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
+import edu.wpi.first.math.kinematics.SwerveDriveOdometry;
+import edu.wpi.first.math.kinematics.SwerveModulePosition;
 import edu.wpi.first.math.kinematics.SwerveModuleState;
+import edu.wpi.first.math.util.Units;
+import edu.wpi.first.networktables.NetworkTableInstance;
+import edu.wpi.first.networktables.StructArrayPublisher;
+import edu.wpi.first.networktables.StructPublisher;
+import edu.wpi.first.wpilibj.TimedRobot;
+import edu.wpi.first.wpilibj.Timer;
+import edu.wpi.first.wpilibj.Watchdog;
+import edu.wpi.first.wpilibj.smartdashboard.Field2d;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.lib.XYVector;
+import frc.robot.Constants;
 import frc.robot.Constants.WheelConstants;
+import frc.robot.subsystems.Vision.VisionServer;
 
 public class Drivetrain extends SubsystemBase {
 
   private SwerveModule[] _wheels;
   private IGyro m_gyro;
-  private double restAngle_deg;
+  private VisionServer m_visionServer;
   private boolean m_isTipping = false;
   private boolean m_climbing = false;
   private double m_tipMagnitude;
   private double m_tipDirection_deg;
   private double m_tipThreshold = 10;
 
-  public Drivetrain(SwerveModule[] wheels, IGyro gyro) {
+  private SwerveDriveKinematics m_kinematics;
+  private SwerveDriveOdometry odometry;
+  private SwerveDrivePoseEstimator poseEstimator;
+  private Rotation2d rawGyroRotation = new Rotation2d();
+
+  ChassisSpeeds speeds = new ChassisSpeeds();
+
+  private Pose2d lastPose = new Pose2d();
+  private double restAngle_deg;
+  private final Field2d m_field = new Field2d();
+
+  @AutoLogOutput
+  public int counter = 0;
+
+  SwerveModuleState[] swerveStatesArray;
+
+  StructPublisher<Pose2d> publisher = NetworkTableInstance.getDefault()
+      .getStructTopic("MyPoseNTVersion", Pose2d.struct)
+      .publish();
+  StructArrayPublisher<SwerveModuleState> arrayPublisher = NetworkTableInstance.getDefault()
+      .getStructArrayTopic("swerveModuleState", SwerveModuleState.struct).publish();
+
+  private double _lastSimTime = 0;
+  private double[] _simDistances;
+  private boolean _simInitialized = false;
+
+  public Drivetrain(SwerveModule[] wheels, IGyro gyro, VisionServer visionServer) {
     _wheels = wheels;
     m_gyro = gyro;
+    m_visionServer = visionServer;
+
+    m_kinematics = new SwerveDriveKinematics(getWheelPositions());
+    makeOdometryItems(m_kinematics);
+
+    resetWheelPositions();
+    swerveStatesArray = new SwerveModuleState[4];
+
   }
+
+    private void makeOdometryItems(SwerveDriveKinematics kinematics) {
+        poseEstimator = new SwerveDrivePoseEstimator(
+                kinematics,
+                rawGyroRotation,
+                getModulePositions(),
+                lastPose,
+                VecBuilder.fill(0.05, 0.05, 1.0),
+                VecBuilder.fill(0.05, 0.05, 1000.0));
+
+        odometry = new SwerveDriveOdometry(
+                kinematics,
+                rawGyroRotation,
+                getModulePositions());
+    }
 
   public void setClimbing(boolean climb) {
     m_climbing = climb;
@@ -207,7 +279,135 @@ public class Drivetrain extends SubsystemBase {
 
   @Override
   public void periodic() {
-    // This method will be called once per scheduler run
+    rawGyroRotation = Rotation2d.fromDegrees(m_gyro.getRawGyroAngle());
+        poseEstimator.update(rawGyroRotation, getModulePositions());
+        Pose2d visionRobotPose;
+        // Logger.recordOutput("Constants/currentMode", Constants.currentMode.toString());
+
+        // switch (Constants.currentMode) { Fix for photon vision
+        //     case REAL -> {
+        //         Logger.recordOutput("VISIONCLOSESTPOSE", m_visionServer.getTagPose());
+        //         Logger.recordOutput("DistanceToHubCenter", getRobotToHubDist_m());
+        //         visionRobotPose = m_visionServer.getEstimatedRobotPose(m_gyro.getRawGyroAngle());
+
+        //         if (visionRobotPose != null && m_visionServer.hasTargets()) {
+        //             Logger.recordOutput("Vision/PoseFromTag", visionRobotPose);
+
+        //             // Optimized Loop matching the filtered arrays
+        //             ArrayList<Pose2d> poses = m_visionServer.getEstimatedRobotPoseFromList();
+        //             ArrayList<Double> distances = m_visionServer.getAllDetectedTagsDistance();
+
+        //             for (int i = 0; i < poses.size(); i++) {
+        //                 addVisionMeasurement(
+        //                         poses.get(i),
+        //                         Timer.getFPGATimestamp(),
+        //                         Units.inchesToMeters(distances.get(i)));
+        //             }
+        //         }
+        //     }
+        //     case SIM -> {
+        //         visionRobotPose = m_visionServer.getSimulatedRobotPose();
+
+        //         double currentDistance = getRobotToHubDist_m();
+        //         Logger.recordOutput("Distance from Hub to Robot centers", currentDistance);
+
+        //         if (visionRobotPose != null) {
+        //             Logger.recordOutput("Vision/PoseFromTag", visionRobotPose);
+
+        //             addVisionMeasurement(
+        //                     visionRobotPose,
+        //                     Timer.getFPGATimestamp(),
+        //                     Units.inchesToMeters(visionRobotPose.getTranslation().getDistance(
+        //                             m_visionServer.getTagPose(m_visionServer.getClosestSimTagID()).getTranslation())));
+        //         }
+        //     }
+        //     default -> {
+        //         visionRobotPose = m_visionServer.getSimulatedRobotPose();
+
+        //         double currentDistance = getRobotToHubDist_m();
+        //         Logger.recordOutput("Distance from Hub to Robot centers", currentDistance);
+
+        //         if (visionRobotPose != null) {
+        //             Logger.recordOutput("Vision/PoseFromTag", visionRobotPose);
+        //             ArrayList<Pose2d> poses = m_visionServer.getEstimatedRobotPoseFromList();
+        //             ArrayList<Double> distances = m_visionServer.getAllDetectedTagsDistance();
+
+        //             for (int i = 0; i < poses.size(); i++) {
+        //                 addVisionMeasurement(
+        //                         poses.get(i),
+        //                         Timer.getFPGATimestamp(),
+        //                         Units.inchesToMeters(distances.get(i)));
+        //             }
+        //         }
+        //     }
+        // }
+
+        lastPose = poseEstimator.getEstimatedPosition();
+        Logger.recordOutput("Odometry/Robot", lastPose);
+        Logger.recordOutput("Pose/X", lastPose.getX());
+        Logger.recordOutput("Pose/Y", lastPose.getY());
+        Logger.recordOutput("Pose/Rotation", lastPose.getRotation().getDegrees());
+
+        SmartDashboard.putData("FRC field", m_field);
+        m_field.setRobotPose(lastPose);
+
+  }
+  
+  public Translation2d[] getWheelPositions() {
+        Translation2d[] translations = new Translation2d[_wheels.length];
+        for (int i = 0; i < _wheels.length; i++) {
+            translations[i] = _wheels[i].getTranslation();
+        }
+        return translations;
+    }
+
+  public SwerveModuleState[] getModuleStates() {
+        SwerveModuleState[] states = new SwerveModuleState[_wheels.length];
+        for (int i = 0; i < _wheels.length; i++) {
+            double speedMetersPerSecond = Units.inchesToMeters(_wheels[i].getEncoderDistance()) / 0.04; //TODO check
+            Rotation2d angle = Rotation2d.fromDegrees(_wheels[i].getAbsoluteEncoderAngle_deg());
+            states[i] = new SwerveModuleState(speedMetersPerSecond, angle);
+        }
+        return states;
+  }
+
+  public SwerveModulePosition[] getModulePositions() {
+    SwerveModulePosition[] positions = new SwerveModulePosition[_wheels.length];
+
+    switch (Constants.currentMode) {
+      case REAL -> {
+        for (int i = 0; i < _wheels.length; i++) {
+          double distanceMeters = (Units.inchesToMeters(_wheels[i].getEncoderDistance()));
+          Rotation2d azimuth = Rotation2d.fromDegrees(_wheels[i].getAbsoluteEncoderAngle_deg());
+          positions[i] = new SwerveModulePosition(distanceMeters, azimuth);
+        }
+      }
+      case SIM -> {
+        for (int i = 0; i < _wheels.length; i++) {
+          positions[i] = new SwerveModulePosition(0.0, new Rotation2d());
+        }
+      }
+      default -> {
+        for (int i = 0; i < _wheels.length; i++) {
+          positions[i] = new SwerveModulePosition(0.0, new Rotation2d());
+        }
+      }
+    }
+
+    return positions;
+  }
+
+  public void resetWheelPositions() {
+    for (SwerveModule wheel : _wheels) {
+      wheel.resetEncoder();
+    }
+
+    Pose2d resetPose = new Pose2d(3.6, 4, new Rotation2d()); // STARTING POSITION -- infront of blue hub
+
+    odometry.resetPosition(Rotation2d.fromDegrees(m_gyro.getRawGyroAngle()), getModulePositions(), resetPose);
+    poseEstimator.resetPosition(Rotation2d.fromDegrees(m_gyro.getRawGyroAngle()), getModulePositions(), resetPose);
+
+    lastPose = resetPose;
   }
 
   public void stopMotors() {
