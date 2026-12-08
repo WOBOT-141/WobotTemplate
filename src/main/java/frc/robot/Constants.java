@@ -6,6 +6,7 @@ package frc.robot;
 
 import edu.wpi.first.math.util.Units;
 import edu.wpi.first.wpilibj.RobotBase;
+import frc.robot.subsystems.Vision.AprilTags.RebuiltAprilTags;
 
 /**
  * The Constants class provides a convenient place for teams to hold robot-wide
@@ -57,7 +58,8 @@ public final class Constants {
 
 
   public static class VisionServerConstants {
-    public static final int NumberOfCameras = 2;
+    public static final int NumberOfCameras = 1;
+    public static final int NumberOfTags = RebuiltAprilTags.Tags.length;
   }
 
 

@@ -19,15 +19,13 @@ import edu.wpi.first.math.util.Units;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.StructArrayPublisher;
 import edu.wpi.first.networktables.StructPublisher;
-import edu.wpi.first.wpilibj.TimedRobot;
 import edu.wpi.first.wpilibj.Timer;
-import edu.wpi.first.wpilibj.Watchdog;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.lib.XYVector;
 import frc.robot.Constants;
-import frc.robot.Constants.WheelConstants;
+import frc.robot.Util.HubConstants;
 import frc.robot.subsystems.Vision.VisionServer;
 
 public class Drivetrain extends SubsystemBase {
@@ -282,65 +280,64 @@ public class Drivetrain extends SubsystemBase {
     rawGyroRotation = Rotation2d.fromDegrees(m_gyro.getRawGyroAngle());
         poseEstimator.update(rawGyroRotation, getModulePositions());
         Pose2d visionRobotPose;
-        // Logger.recordOutput("Constants/currentMode", Constants.currentMode.toString());
+        Logger.recordOutput("Constants/currentMode", Constants.currentMode.toString());
 
-        // switch (Constants.currentMode) { Fix for photon vision
-        //     case REAL -> {
-        //         Logger.recordOutput("VISIONCLOSESTPOSE", m_visionServer.getTagPose());
-        //         Logger.recordOutput("DistanceToHubCenter", getRobotToHubDist_m());
-        //         visionRobotPose = m_visionServer.getEstimatedRobotPose(m_gyro.getRawGyroAngle());
+        switch (Constants.currentMode) { // Fix for photon vision
+            case REAL -> {
+                Logger.recordOutput("VISIONCLOSESTPOSE", m_visionServer.getTagPose());
+                Logger.recordOutput("DistanceToHubCenter", getRobotToHubDist_m());
+                visionRobotPose = m_visionServer.getEstimatedRobotPose(m_gyro.getRawGyroAngle());
 
-        //         if (visionRobotPose != null && m_visionServer.hasTargets()) {
-        //             Logger.recordOutput("Vision/PoseFromTag", visionRobotPose);
+                if (visionRobotPose != null && m_visionServer.hasTargets()) {
+                    Logger.recordOutput("Vision/PoseFromTag", visionRobotPose);
 
-        //             // Optimized Loop matching the filtered arrays
-        //             ArrayList<Pose2d> poses = m_visionServer.getEstimatedRobotPoseFromList();
-        //             ArrayList<Double> distances = m_visionServer.getAllDetectedTagsDistance();
+                    // Optimized Loop matching the filtered arrays
+                    ArrayList<Pose2d> poses = m_visionServer.getEstimatedRobotPoseFromList();
+                    ArrayList<Double> distances = m_visionServer.getAllDetectedTagsDistance();
+                    for (int i = 0; i < poses.size(); i++) {
+                        addVisionMeasurement(
+                                poses.get(i),
+                                Timer.getFPGATimestamp(),
+                                Units.inchesToMeters(distances.get(i)));
+                    }
+                }
+            }
+            case SIM -> {
+                visionRobotPose = m_visionServer.getSimulatedRobotPose();
 
-        //             for (int i = 0; i < poses.size(); i++) {
-        //                 addVisionMeasurement(
-        //                         poses.get(i),
-        //                         Timer.getFPGATimestamp(),
-        //                         Units.inchesToMeters(distances.get(i)));
-        //             }
-        //         }
-        //     }
-        //     case SIM -> {
-        //         visionRobotPose = m_visionServer.getSimulatedRobotPose();
+                double currentDistance = getRobotToHubDist_m();
+                Logger.recordOutput("Distance from Hub to Robot centers", currentDistance);
 
-        //         double currentDistance = getRobotToHubDist_m();
-        //         Logger.recordOutput("Distance from Hub to Robot centers", currentDistance);
+                if (visionRobotPose != null) {
+                    Logger.recordOutput("Vision/PoseFromTag", visionRobotPose);
 
-        //         if (visionRobotPose != null) {
-        //             Logger.recordOutput("Vision/PoseFromTag", visionRobotPose);
+                    addVisionMeasurement(
+                            visionRobotPose,
+                            Timer.getFPGATimestamp(),
+                            Units.inchesToMeters(visionRobotPose.getTranslation().getDistance(
+                                    m_visionServer.getTagPose(m_visionServer.getClosestSimTagID()).getTranslation())));
+                }
+            }
+            default -> {
+                visionRobotPose = m_visionServer.getSimulatedRobotPose();
 
-        //             addVisionMeasurement(
-        //                     visionRobotPose,
-        //                     Timer.getFPGATimestamp(),
-        //                     Units.inchesToMeters(visionRobotPose.getTranslation().getDistance(
-        //                             m_visionServer.getTagPose(m_visionServer.getClosestSimTagID()).getTranslation())));
-        //         }
-        //     }
-        //     default -> {
-        //         visionRobotPose = m_visionServer.getSimulatedRobotPose();
+                double currentDistance = getRobotToHubDist_m();
+                Logger.recordOutput("Distance from Hub to Robot centers", currentDistance);
 
-        //         double currentDistance = getRobotToHubDist_m();
-        //         Logger.recordOutput("Distance from Hub to Robot centers", currentDistance);
+                if (visionRobotPose != null) {
+                    Logger.recordOutput("Vision/PoseFromTag", visionRobotPose);
+                    ArrayList<Pose2d> poses = m_visionServer.getEstimatedRobotPoseFromList();
+                    ArrayList<Double> distances = m_visionServer.getAllDetectedTagsDistance();
 
-        //         if (visionRobotPose != null) {
-        //             Logger.recordOutput("Vision/PoseFromTag", visionRobotPose);
-        //             ArrayList<Pose2d> poses = m_visionServer.getEstimatedRobotPoseFromList();
-        //             ArrayList<Double> distances = m_visionServer.getAllDetectedTagsDistance();
-
-        //             for (int i = 0; i < poses.size(); i++) {
-        //                 addVisionMeasurement(
-        //                         poses.get(i),
-        //                         Timer.getFPGATimestamp(),
-        //                         Units.inchesToMeters(distances.get(i)));
-        //             }
-        //         }
-        //     }
-        // }
+                    for (int i = 0; i < poses.size(); i++) {
+                        addVisionMeasurement(
+                                poses.get(i),
+                                Timer.getFPGATimestamp(),
+                                Units.inchesToMeters(distances.get(i)));
+                    }
+                }
+            }
+        }
 
         lastPose = poseEstimator.getEstimatedPosition();
         Logger.recordOutput("Odometry/Robot", lastPose);
@@ -396,6 +393,21 @@ public class Drivetrain extends SubsystemBase {
 
     return positions;
   }
+  
+  public void addVisionMeasurement(Pose2d visionRobotPose, double timestampSeconds, double distanceToTargetMeters) {
+        double xyStdDev = 0.5;
+
+        xyStdDev = xyStdDev * Math.pow(distanceToTargetMeters, 2);
+
+        if (xyStdDev < 0.01) {
+            xyStdDev = 0.01;
+        }
+
+        poseEstimator.addVisionMeasurement(
+                visionRobotPose,
+                timestampSeconds,
+                VecBuilder.fill(xyStdDev, xyStdDev, 1.0));
+    }
 
   public void resetWheelPositions() {
     for (SwerveModule wheel : _wheels) {
@@ -408,6 +420,32 @@ public class Drivetrain extends SubsystemBase {
     poseEstimator.resetPosition(Rotation2d.fromDegrees(m_gyro.getRawGyroAngle()), getModulePositions(), resetPose);
 
     lastPose = resetPose;
+  }
+
+  public double getHubX() {
+    return HubConstants.getTopCenterPoint().getX();
+  }
+
+  public double getHubY() {
+    return HubConstants.getTopCenterPoint().getY();
+  }
+
+  public Pose2d getPose() {
+    return lastPose;
+  }
+
+  public double getPoseX() {
+    return getPose().getX();
+  }
+
+  public double getPoseY() {
+    return getPose().getY();
+  }
+
+  public double getRobotToHubDist_m() {
+      double distStep1 = Math.pow(getPoseX() - getHubX(), 2);
+      double distStep2 = Math.pow(getPoseY() - getHubY(), 2);
+      return Math.sqrt(distStep1 + distStep2);
   }
 
   public void stopMotors() {
